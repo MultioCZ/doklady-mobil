@@ -64,8 +64,8 @@ android {
         applicationId = "cz.multio.doklady"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 9
-        versionName = "1.9.0"
+        versionCode = 13
+        versionName = "2.3.0"
     }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
