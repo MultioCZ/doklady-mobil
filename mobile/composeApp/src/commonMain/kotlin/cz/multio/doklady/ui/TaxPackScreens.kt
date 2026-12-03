@@ -609,6 +609,7 @@ private fun AddSectionDialog(p: TaxPack, onDismiss: () -> Unit, onOk: (List<Stri
 private fun CheckoutSection(p: TaxPack, busy: Boolean, waiting: Boolean, error: String?, onPay: (String, String) -> Unit, onRefresh: () -> Unit) {
     var method by remember { mutableStateOf(p.filingMethod ?: "self") }
     var ds by remember { mutableStateOf(p.dsId ?: "") }
+    val total = (if (method == "ds") p.prepay.totalWithDs else p.prepay.total).substringBefore('.')
     SectionTitle("Odeslání a platba")
     AppCard {
         Column(Modifier.padding(16.dp)) {
@@ -634,7 +635,6 @@ private fun CheckoutSection(p: TaxPack, busy: Boolean, waiting: Boolean, error: 
                     if (l.amount.isNotBlank()) Text("${l.amount.substringBefore('.')} Kč", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            val total = (if (method == "ds") p.prepay.totalWithDs else p.prepay.total).substringBefore('.')
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             Row(Modifier.fillMaxWidth()) {
                 Text("Celkem", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
