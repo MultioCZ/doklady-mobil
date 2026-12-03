@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Doklady</string>
+    <!-- 2.2: app_name je podle varianty v build.gradle.kts (resValue) -->
 </resources>

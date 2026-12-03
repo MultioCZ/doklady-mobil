@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -105,6 +106,7 @@ fun LimitedHomeScreen(nav: Navigator, company: Company) {
                             DropdownMenuItem(text = { Text("Napsat účetní") }, leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) }, onClick = { menu = false; nav.push(Screen.Messages) })
                             DropdownMenuItem(text = { Text(if (annual) "Hotová zúčtování" else "Hotová přiznání") }, leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
                                 onClick = { menu = false; nav.push(Screen.TaxPacks) })
+                            DropdownMenuItem(text = { Text("Upozornění") }, leadingIcon = { Icon(Icons.Outlined.Notifications, null) }, onClick = { menu = false; nav.push(Screen.Notifications) })
                             DropdownMenuItem(text = { Text("Zabezpečení") }, leadingIcon = { Icon(Icons.Outlined.Lock, null) }, onClick = { menu = false; nav.push(Screen.Security) })
                             DropdownMenuItem(text = { Text("Odhlásit") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, null) },
                                 onClick = { menu = false; scope.launch { Api.logoutEverywhere() }; nav.reset(Screen.Welcome) })

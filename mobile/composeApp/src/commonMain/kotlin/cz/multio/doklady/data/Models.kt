@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonElement
 // Částky posílá server jako text ("1434.00") – nepřichází se tak o přesnost.
 
 @Serializable
-data class LoginRequest(val email: String, val password: String)
+data class LoginRequest(val email: String, val password: String, val code: String? = null)
 
 @Serializable
 data class ActivateRequest(val code: String, val password: String)
@@ -63,6 +63,7 @@ data class Document(
     @SerialName("original_filename") val originalFilename: String? = null,
     @SerialName("original_mime") val originalMime: String,
     @SerialName("has_processed") val hasProcessed: Boolean = false,
+    @SerialName("pdf_pages") val pdfPages: Int = 0,
     @SerialName("doc_type") val docType: String? = null,
     @SerialName("doc_number") val docNumber: String? = null,
     @SerialName("variable_symbol") val variableSymbol: String? = null,

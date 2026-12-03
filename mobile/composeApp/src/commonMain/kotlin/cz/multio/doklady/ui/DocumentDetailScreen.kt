@@ -37,6 +37,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +81,7 @@ fun DocumentDetailScreen(nav: Navigator, id: String) {
     var info by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var showProcessed by remember { mutableStateOf(true) }
+    var pdfPage by remember { mutableStateOf(1) }
     var confirmDelete by remember { mutableStateOf(false) }
     val images = remember { mutableStateMapOf<String, ImageBitmap?>() }
     val scope = rememberCoroutineScope()
@@ -103,10 +105,11 @@ fun DocumentDetailScreen(nav: Navigator, id: String) {
             runCatching { Api.document(id) }.onSuccess { doc = it }
         }
     }
-    LaunchedEffect(doc?.id, showProcessed) {
+    LaunchedEffect(doc?.id, showProcessed, pdfPage) {
         val d = doc ?: return@LaunchedEffect
-        val kind = if (showProcessed && d.hasProcessed) "processed" else "original"
-        if (kind == "original" && d.isPdf) return@LaunchedEffect
+        val base = if (showProcessed && d.hasProcessed) "processed" else "original"
+        // 2.2: PDF se ukáže rovnou – server vykreslí stranu jako obrázek
+        val kind = if (base == "original" && d.isPdf) "page-$pdfPage" else base
         if (images.containsKey(kind)) return@LaunchedEffect
         images[kind] = runCatching { decodeImage(Api.documentFile(id, kind)) }.getOrNull()
     }
@@ -135,20 +138,31 @@ fun DocumentDetailScreen(nav: Navigator, id: String) {
                     SegmentedButton(!showProcessed, { showProcessed = false }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Originál") }
                 }
             }
-            val kind = if (showProcessed && d.hasProcessed) "processed" else "original"
-            Box(Modifier.fillMaxWidth().height(400.dp).background(MaterialTheme.colorScheme.surfaceVariant),
+            val base = if (showProcessed && d.hasProcessed) "processed" else "original"
+            val pdfView = base == "original" && d.isPdf
+            val kind = if (pdfView) "page-$pdfPage" else base
+            Box(Modifier.fillMaxWidth().height(480.dp).background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center) {
-                if (kind == "original" && d.isPdf) {
-                    OutlinedButton(onClick = {
+                if (!images.containsKey(kind)) {
+                    CircularProgressIndicator()
+                } else {
+                    images[kind]?.let { ZoomableImage(it) } ?: Text("Náhled není k dispozici")
+                }
+            }
+            if (pdfView) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (d.pdfPages > 1) {
+                        TextButton(onClick = { if (pdfPage > 1) pdfPage-- }, enabled = pdfPage > 1) { Text("‹ Předchozí") }
+                        Text("Strana $pdfPage / ${d.pdfPages}", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { if (pdfPage < d.pdfPages) pdfPage++ }, enabled = pdfPage < d.pdfPages) { Text("Další ›") }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
                         scope.launch {
                             runCatching { openPdf(Api.documentFile(id, "original"), d.originalFilename ?: "doklad_$id.pdf") }
                                 .onFailure { error = it.message }
                         }
-                    }) { Icon(Icons.Filled.PictureAsPdf, null); Spacer(Modifier.width(8.dp)); Text("Otevřít PDF originál") }
-                } else if (!images.containsKey(kind)) {
-                    CircularProgressIndicator()
-                } else {
-                    images[kind]?.let { ZoomableImage(it) } ?: Text("Náhled není k dispozici")
+                    }) { Icon(Icons.Filled.PictureAsPdf, null); Spacer(Modifier.width(4.dp)); Text("Otevřít PDF") }
                 }
             }
 

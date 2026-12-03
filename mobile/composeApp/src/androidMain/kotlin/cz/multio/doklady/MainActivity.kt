@@ -21,6 +21,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) AppLock.init()
+        PushService.createChannel(applicationContext)
         handleShare(intent)
         setContent { App() }
     }
@@ -48,6 +49,7 @@ class MainActivity : FragmentActivity() {
 
     /** Fotka nebo PDF nasdílené z jiné aplikace (Gmail, galerie…). */
     private fun handleShare(intent: Intent?) {
+        intent?.getStringExtra("open_url")?.let { cz.multio.doklady.platform.IncomingNotification.url = it }
         if (intent?.action == Intent.ACTION_VIEW) {
             intent.dataString?.let { IncomingLink.handle(it) }
             return

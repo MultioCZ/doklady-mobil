@@ -137,3 +137,15 @@ fun parseActivationCode(text: String): String? {
     val raw = (fromUrl ?: t).uppercase().filter { it.isLetterOrDigit() }
     return if (raw.length == 8) "${raw.take(4)}-${raw.drop(4)}" else null
 }
+
+/** Upozornění v telefonu (2.0): Android = Firebase Cloud Messaging, iPhone zatím ne. */
+expect object PushPlatform {
+    val platform: String
+    suspend fun token(): String?
+    fun requestPermission()
+}
+
+/** Odkaz z klepnutí na upozornění (otevře se po spuštění aplikace). */
+object IncomingNotification {
+    var url by androidx.compose.runtime.mutableStateOf<String?>(null)
+}

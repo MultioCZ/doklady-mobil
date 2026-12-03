@@ -49,6 +49,8 @@ kotlin {
             implementation(libs.androidx.fragment)
             implementation(libs.androidx.credentials)
             implementation(libs.androidx.credentials.play)
+            implementation(project.dependencies.platform(libs.firebase.bom))
+            implementation(libs.firebase.messaging)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
@@ -67,6 +69,43 @@ android {
         versionCode = 13
         versionName = "2.3.0"
     }
+    buildFeatures { buildConfig = true }
+    // 2.2: dvě aplikace z jednoho kódu – Doklady (stálí klienti) a Daňové přiznání (samostatný produkt, vlastní server)
+    flavorDimensions += "product"
+    productFlavors {
+        create("doklady") {
+            dimension = "product"
+            applicationId = "cz.multio.doklady"
+            buildConfigField("String", "SERVER_URL", "\"https://doklady.ucetnictvitabor.cz\"")
+            buildConfigField("boolean", "TAX_PRODUCT", "false")
+            buildConfigField("String", "APP_TITLE", "\"Doklady\"")
+            buildConfigField("String", "APP_SCHEME", "\"multiodoklady\"")
+            resValue("string", "app_name", "Doklady")
+            manifestPlaceholders["appScheme"] = "multiodoklady"
+        }
+        create("priznani") {
+            dimension = "product"
+            applicationId = "cz.multio.priznani"
+            val server = System.getenv("PRIZNANI_SERVER_URL")?.takeIf { it.isNotBlank() } ?: "https://priznani.multio.cz"
+            buildConfigField("String", "SERVER_URL", "\"$server\"")
+            buildConfigField("boolean", "TAX_PRODUCT", "true")
+            buildConfigField("String", "APP_TITLE", "\"Daňové přiznání\"")
+            buildConfigField("String", "APP_SCHEME", "\"multiopriznani\"")
+            resValue("string", "app_name", "Daňové přiznání")
+            manifestPlaceholders["appScheme"] = "multiopriznani"
+        }
+    }
+    // 2.0: podpis pro Google Play – klíč jen v tajných proměnných GitHubu (KEYSTORE_*), nikdy v repozitáři
+    signingConfigs {
+        create("release") {
+            System.getenv("KEYSTORE_FILE")?.let { path ->
+                storeFile = file(path)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }
@@ -77,6 +116,7 @@ android {
         }
         getByName("release") {
             manifestPlaceholders["cleartext"] = "false"
+            if (System.getenv("KEYSTORE_FILE") != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -86,4 +126,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+// 2.0: upozornění přes Firebase – jen když je v repozitáři (nebo v tajných proměnných GitHubu) google-services.json
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }

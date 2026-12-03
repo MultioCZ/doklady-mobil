@@ -88,6 +88,19 @@ fun WelcomeScreen(nav: Navigator) {
             BrandLogo(Modifier.width(220.dp))
             Spacer(Modifier.height(44.dp))
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+                if (cz.multio.doklady.AppConfig.TAX_PRODUCT) {
+                    // 2.2: samostatná aplikace Daňové přiznání
+                    Text("Daňové přiznání", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Vyplníte pár otázek, nafotíte podklady a zaplatíte. Přiznání zkontroluje a vystaví účetní, podat ho můžete sami, nebo ho podáme za vás.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
+                    BigChoice("Začít přiznání", "Daňové přiznání nebo roční zúčtování", Icons.Outlined.PersonAdd, primary = true) {
+                        nav.push(Screen.Apply)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    BigChoice("Mám účet", "Přihlásit se a pokračovat", Icons.AutoMirrored.Outlined.Login) {
+                        nav.push(Screen.Login())
+                    }
+                } else {
                 Text("Vítejte", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Text("Doklady, banka a komunikace s účetní na jednom místě.", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
@@ -97,6 +110,7 @@ fun WelcomeScreen(nav: Navigator) {
                 Spacer(Modifier.height(12.dp))
                 BigChoice("Chci se stát klientem", "Vedení účetnictví nebo jen daňové přiznání", Icons.Outlined.PersonAdd) {
                     nav.push(Screen.Apply)
+                }
                 }
             }
             Spacer(Modifier.height(28.dp))
@@ -426,7 +440,7 @@ fun ApplyScreen(nav: Navigator) {
             when (step) {
                 "service" -> {
                     Heading("O co máte zájem?")
-                    BigChoice("Vedení po celý rok", "Účetnictví, daňová evidence nebo paušál", Icons.Outlined.Description, selected = form.service == "full") { form.service = "full" }
+                    if (!cz.multio.doklady.AppConfig.TAX_PRODUCT) BigChoice("Vedení po celý rok", "Účetnictví, daňová evidence nebo paušál", Icons.Outlined.Description, selected = form.service == "full") { form.service = "full" }
                     Spacer(Modifier.height(12.dp))
                     BigChoice("Daňové přiznání", "Podnikání, pronájem, dohody, investice", Icons.Outlined.CheckCircle, selected = form.service == "tax_return") { form.service = "tax_return" }
                     Spacer(Modifier.height(12.dp))
@@ -674,8 +688,9 @@ private fun ApplyDone(form: ApplyForm, result: ApplyResult, onClose: () -> Unit)
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp)) }
             }
             Spacer(Modifier.height(20.dp))
-            Text("Žádost odeslána", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            Text("Děkujeme. Ozveme se vám na ${form.email}. Po přijetí přijde pozvánka – nastavíte si heslo a přihlásíte se v aplikaci.",
+            Text(if (result.account) "Účet je založený" else "Žádost odeslána", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(if (result.account) "Na ${form.email} jsme poslali odkaz. Nastavte si heslo, přihlaste se a pokračujte s podklady k přiznání."
+                 else "Děkujeme. Ozveme se vám na ${form.email}. Po přijetí přijde pozvánka – nastavíte si heslo a přihlásíte se v aplikaci.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
             if (result.checklist.isNotEmpty()) {

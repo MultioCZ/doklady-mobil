@@ -31,7 +31,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-class ApiException(message: String, val status: Int = 0) : Exception(message)
+/** needCode = účet má dvoufázové ověření – aplikace se zeptá na kód z ověřovací aplikace (2.0). */
+class ApiException(message: String, val status: Int = 0, val needCode: Boolean = false) : Exception(message)
 
 /**
  * Komunikace s webovou aplikací. Telefon nikdy nepracuje s databází přímo –
@@ -93,7 +94,8 @@ object Api {
             in 500..599 -> "Chyba serveru (${r.status.value})."
             else -> "Chyba ${r.status.value}"
         }
-        throw ApiException(msg, r.status.value)
+        val needCode = runCatching { json.parseToJsonElement(text).jsonObject["need_code"]?.jsonPrimitive?.content == "true" }.getOrDefault(false)
+        throw ApiException(msg, r.status.value, needCode)
     }
 
     private suspend inline fun <reified T> call(block: () -> HttpResponse): T {
@@ -109,10 +111,10 @@ object Api {
 
     // ---------------------------------------------------------------- přihlášení
 
-    suspend fun login(email: String, password: String): LoginResponse = signedIn(call {
+    suspend fun login(email: String, password: String, code: String? = null): LoginResponse = signedIn(call {
         client.post(url("/auth/login")) {
             contentType(ContentType.Application.Json)
-            setBody(LoginRequest(email.trim(), password))
+            setBody(LoginRequest(email.trim(), password, code?.trim()?.takeIf { it.isNotEmpty() }))
         }
     })
 
@@ -151,6 +153,7 @@ object Api {
 
     /** Odhlášení i na serveru (zneplatní token). Bez signálu se token jen zapomene v telefonu. */
     suspend fun logoutEverywhere() {
+        PushSetup.unregister()
         val t = token
         logout()
         if (t.isNullOrBlank()) return
@@ -683,6 +686,11 @@ object Api {
 
     suspend fun taxPackApprove(packId: String): TaxPack = call { client.post(url("/tax-packs/$packId/approve")) { auth() } }
 
+    /** 2.2 – aplikace Daňové přiznání: zvolit podání a zaplatit → TaxPack s paymentUrl (otevřít v prohlížeči), nebo rovnou odesláno. */
+    suspend fun taxPackCheckout(packId: String, method: String, dsId: String): TaxPack = call {
+        client.post(url("/tax-packs/$packId/checkout")) { auth(); contentType(ContentType.Application.Json); setBody(obj("method" to JsonPrimitive(method), "ds_id" to JsonPrimitive(dsId))) }
+    }
+
     suspend fun taxPackHanded(packId: String): TaxPack = call { client.post(url("/tax-packs/$packId/handed")) { auth() } }
 
     /** what = result/pdf | result/xml | result/receipt | zip | poa */
@@ -701,5 +709,63 @@ object Api {
 
     suspend fun upgradeRequest(note: String = ""): Detail = call {
         client.post(url("/upgrade-request")) { auth(); contentType(ContentType.Application.Json); setBody(obj("note" to JsonPrimitive(note))) }
+    }
+
+    // ---------------------------------------------------------------- 2.2: režim „Kancelář“
+
+    suspend fun officeToday(): OfficeToday = call { client.get(url("/office/today")) { auth(null) } }
+    suspend fun officeApplications(): List<OfficeApp> = call { client.get(url("/office/applications")) { auth(null) } }
+    suspend fun officeApplication(id: String): OfficeApp = call { client.get(url("/office/applications/$id")) { auth(null) } }
+    suspend fun officeApplicationAction(id: String, action: String, data: Map<String, String>): OfficeOk = call {
+        client.post(url("/office/applications/$id/$action")) {
+            auth(null); contentType(ContentType.Application.Json)
+            setBody(obj(*data.map { (k, v) -> k to JsonPrimitive(v) }.toTypedArray()))
+        }
+    }
+    suspend fun officeThreads(): List<OfficeThread> = call { client.get(url("/office/threads")) { auth(null) } }
+    suspend fun officeThread(id: String): OfficeThread = call { client.get(url("/office/threads/$id")) { auth(null) } }
+    suspend fun officeReply(id: String, body: String): OfficeOk = call {
+        client.post(url("/office/threads/$id/reply")) { auth(null); contentType(ContentType.Application.Json); setBody(obj("body" to JsonPrimitive(body))) }
+    }
+    suspend fun officeSeason(): OfficeSeason = call { client.get(url("/office/season")) { auth(null) } }
+    suspend fun officeRemind(ids: List<String>): OfficeOk = call {
+        client.post(url("/office/season/remind")) {
+            auth(null); contentType(ContentType.Application.Json)
+            setBody(obj("ids" to kotlinx.serialization.json.JsonArray(ids.map { JsonPrimitive(it) })))
+        }
+    }
+    suspend fun officeDsInbox(): List<OfficeDs> = call { client.get(url("/office/ds-inbox")) { auth(null) } }
+    suspend fun officeDsAction(id: String, action: String, clientId: Int? = null, deadline: String? = null): OfficeOk = call {
+        client.post(url("/office/ds-inbox/$id/$action")) {
+            auth(null); contentType(ContentType.Application.Json)
+            setBody(obj("client_id" to JsonPrimitive(clientId ?: 0), "deadline" to JsonPrimitive(deadline ?: "")))
+        }
+    }
+
+    // ---------------------------------------------------------------- 2.0: verze, upozornění, „co se změnilo“
+
+    suspend fun appVersion(): AppVersionInfo = call { client.get(url("/app-version")) }
+
+    suspend fun registerDevice(token: String, platform: String, appVersion: String) {
+        call<Detail> {
+            client.post(url("/devices")) {
+                auth(null); contentType(ContentType.Application.Json)
+                setBody(obj("token" to JsonPrimitive(token), "platform" to JsonPrimitive(platform), "app_version" to JsonPrimitive(appVersion), "label" to JsonPrimitive(platform)))
+            }
+        }
+    }
+
+    suspend fun unregisterDevice(token: String) {
+        call<Detail> { client.delete(url("/devices")) { auth(null); contentType(ContentType.Application.Json); setBody(obj("token" to JsonPrimitive(token))) } }
+    }
+
+    suspend fun notificationSettings(): NotificationSettings = call { client.get(url("/notification-settings")) { auth(null) } }
+
+    suspend fun saveNotificationSettings(key: String, enabled: Boolean): NotificationSettings = call {
+        client.put(url("/notification-settings")) { auth(null); contentType(ContentType.Application.Json); setBody(obj(key to JsonPrimitive(enabled))) }
+    }
+
+    suspend fun taxPackChanges(packId: String, changes: List<String>): TaxPack = call {
+        client.post(url("/tax-packs/$packId/changes")) { auth(); contentType(ContentType.Application.Json); setBody(obj("changes" to JsonArray(changes.map { JsonPrimitive(it) }))) }
     }
 }

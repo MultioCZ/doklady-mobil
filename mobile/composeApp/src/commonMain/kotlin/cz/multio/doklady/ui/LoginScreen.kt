@@ -69,6 +69,9 @@ fun LoginScreen(onLoggedIn: () -> Unit, activationCode: String? = null, onApply:
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var forgot by remember { mutableStateOf(false) }
+    // 2.0: účet s ověřovací aplikací – po hesle se objeví pole na kód
+    var needCode by remember { mutableStateOf(false) }
+    var code2fa by remember { mutableStateOf("") }
     var info by remember { mutableStateOf<String?>(null) }
     // skryté nastavení serveru pro vývoj: 5× klepnout na logo
     var logoTaps by remember { mutableIntStateOf(0) }
@@ -95,10 +98,15 @@ fun LoginScreen(onLoggedIn: () -> Unit, activationCode: String? = null, onApply:
                     if (password != password2) throw IllegalArgumentException("Hesla se neshodují.")
                     Api.activate(c, password)
                 } else {
-                    Api.login(ident, password)
+                    Api.login(ident, password, if (needCode) code2fa else null)
                     KeyValueStore.put("last_login", ident.trim())
                 }
                 finish()
+            } catch (e: cz.multio.doklady.data.ApiException) {
+                if (e.needCode) {
+                    error = if (needCode) e.message else null
+                    needCode = true
+                } else error = e.message
             } catch (e: Exception) {
                 error = e.message
             } finally {
@@ -169,21 +177,30 @@ fun LoginScreen(onLoggedIn: () -> Unit, activationCode: String? = null, onApply:
                     PasswordField("Nové heslo (alespoň 8 znaků)", password) { password = it }
                     PasswordField("Heslo znovu", password2) { password2 = it }
                 } else {
-                    Field("Uživatelské jméno nebo e-mail", ident, { ident = it }, keyboard = KeyboardType.Email)
+                    Field("Uživatelské jméno nebo e-mail", ident, { ident = it; needCode = false }, keyboard = KeyboardType.Email)
                     PasswordField("Heslo", password) { password = it }
+                    if (needCode) {
+                        Text("Váš účet má dvoufázové ověření. Zadejte 6místný kód z ověřovací aplikace (nebo záložní kód ve tvaru 1234-5678).",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = code2fa, onValueChange = { v -> code2fa = v.filter { it.isDigit() || it == '-' }.take(9) },
+                            label = { Text("Kód z ověřovací aplikace") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        )
+                    }
                 }
                 ErrorBanner(error)
                 info?.let { Text(it, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
                 val ready = if (forgot) ident.contains("@")
                             else if (activation) code.isNotBlank() && password.length >= 8 && password2.isNotEmpty()
-                            else ident.isNotBlank() && password.isNotBlank()
+                            else ident.isNotBlank() && password.isNotBlank() && (!needCode || code2fa.length >= 6)
                 val passkeyFirst = !forgot && !activation && Passkeys.supported()
                 if (passkeyFirst) {
                     OutlinedButton(enabled = !busy && ready, onClick = ::submit, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Přihlásit se") }
                 } else {
                     Button(enabled = !busy && ready, onClick = ::submit, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                         if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        else Text(if (forgot) "Poslat odkaz" else if (activation) "Aktivovat portál" else "Přihlásit se")
+                        else Text(if (forgot) "Poslat odkaz" else if (activation) "Aktivovat portál" else if (needCode) "Ověřit a přihlásit" else "Přihlásit se")
                     }
                 }
                 if (busy && passkeyFirst) CircularProgressIndicator(Modifier.size(24.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)

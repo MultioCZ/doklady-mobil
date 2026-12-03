@@ -73,7 +73,7 @@ data class ApplyVerifyResult(val token: String)
 data class ChecklistRow(val title: String, val note: String = "")
 
 @Serializable
-data class ApplyResult(val id: String? = null, val summary: String = "", val checklist: List<ChecklistRow> = emptyList())
+data class ApplyResult(val id: String? = null, val account: Boolean = false, val summary: String = "", val checklist: List<ChecklistRow> = emptyList())
 
 // ---------------------------------------------------------------- podklady k přiznání
 
@@ -123,6 +123,19 @@ data class TaxResult(
     val receipt: Boolean = false,
 )
 
+/** 2.4 / aplikace 2.2: cena a platba předem (aplikace Daňové přiznání). */
+@Serializable
+data class PriceLine(val label: String = "", val amount: String = "0")
+
+@Serializable
+data class Prepay(
+    val enabled: Boolean = false,
+    val lines: List<PriceLine> = emptyList(),
+    val total: String = "0",
+    @SerialName("total_with_ds") val totalWithDs: String = "0",
+    val paid: Boolean = false,
+)
+
 @Serializable
 data class TaxPack(
     val id: String,
@@ -152,7 +165,30 @@ data class TaxPack(
     @SerialName("add_incomes") val addIncomes: List<Choice> = emptyList(),
     @SerialName("add_deductions") val addDeductions: List<Choice> = emptyList(),
     @SerialName("payment_url") val paymentUrl: String? = null,
+    val prepay: Prepay = Prepay(),
+    @SerialName("needs_review") val needsReview: Boolean = false,
+    val changes: List<Choice> = emptyList(),
+    val invoice: PackInvoice? = null,
 )
+
+@Serializable
+data class PackInvoice(val number: String = "", val total: String = "", @SerialName("due_date") val dueDate: String? = null, val paid: Boolean = false)
+
+@Serializable
+data class AppVersionInfo(
+    @SerialName("latest_code") val latestCode: Int = 0,
+    @SerialName("latest_name") val latestName: String = "",
+    @SerialName("min_code") val minCode: Int = 0,
+    val notes: String = "",
+    @SerialName("android_url") val androidUrl: String = "",
+    @SerialName("ios_url") val iosUrl: String? = null,
+)
+
+@Serializable
+data class NotificationCategory(val key: String, val label: String, val enabled: Boolean = true)
+
+@Serializable
+data class NotificationSettings(val categories: List<NotificationCategory> = emptyList())
 
 @Serializable
 data class OfficeMessage(

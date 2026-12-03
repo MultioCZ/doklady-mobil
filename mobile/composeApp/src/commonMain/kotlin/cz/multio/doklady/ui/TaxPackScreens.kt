@@ -1,5 +1,8 @@
 package cz.multio.doklady.ui
 
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.OutlinedTextField
+import cz.multio.doklady.data.PriceLine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -125,6 +128,8 @@ fun TaxPackScreen(nav: Navigator, id: String) {
     var sending by remember { mutableStateOf(false) }
     var addOwn by remember { mutableStateOf(false) }
     var addSection by remember { mutableStateOf(false) }
+    var changesShown by remember { mutableStateOf(false) }
+    var paymentOpened by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -218,7 +223,24 @@ fun TaxPackScreen(nav: Navigator, id: String) {
                     Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Přidat příjem nebo slevu, na kterou jsem zapomněl")
                 }
             }
-            if (p.editable && p.state == "open") {
+            if (p.editable && p.state == "open" && p.prepay.enabled) {
+                // 2.2: aplikace Daňové přiznání – cena, způsob podání, platba; po zaplacení jde přiznání k účetní
+                Spacer(Modifier.height(22.dp))
+                CheckoutSection(p, busy = sending, waiting = paymentOpened, error = error,
+                    onPay = { method, ds ->
+                        scope.launch {
+                            sending = true
+                            try {
+                                error = null
+                                val r = Api.taxPackCheckout(id, method, ds)
+                                pack = r
+                                r.paymentUrl?.let { paymentOpened = true; openUrl(it) }
+                            } catch (e: Exception) { error = nav.errorText(e) } finally { sending = false }
+                        }
+                    },
+                    onRefresh = { scope.launch { load(); if (pack?.state != "open") paymentOpened = false } })
+            }
+            if (p.editable && p.state == "open" && !p.prepay.enabled) {
                 Spacer(Modifier.height(22.dp))
                 Button(enabled = !sending, onClick = { if (pr.missingRequired > 0) confirmSubmit = true else scope.launch {
                     sending = true
@@ -239,6 +261,12 @@ fun TaxPackScreen(nav: Navigator, id: String) {
             onConfirm = { scope.launch { sending = true; try { Api.taxPackSubmit(id); load() } catch (e: Exception) { error = nav.errorText(e) } finally { sending = false } } },
             onDismiss = { confirmSubmit = false },
         )
+    }
+    p?.takeIf { it.needsReview && it.editable && !changesShown && it.changes.isNotEmpty() }?.let { pk ->
+        ChangesDialog(pk.changes, pk.summary, onDismiss = { changesShown = true }) { picked ->
+            changesShown = true
+            scope.launch { try { pack = Api.taxPackChanges(id, picked) } catch (e: Exception) { error = nav.errorText(e) } }
+        }
     }
     if (addOwn) TextInputDialog("Přidat jiný doklad", "Např. Potvrzení o studiu dítěte", onDismiss = { addOwn = false }) { title ->
         scope.launch { try { Api.taxPackAddItem(id, title); addOwn = false; load() } catch (e: Exception) { error = nav.errorText(e); addOwn = false } }
@@ -509,6 +537,11 @@ private fun ResultSection(
                 }
                 if (r.xml) TextButton(onClick = { onDownload("result/xml", "priznani-${p.year}.xml", "application/xml") }) { Text("Soubor pro Moje daně (XML)") }
                 if (r.receipt) TextButton(onClick = { onDownload("result/receipt", "dorucenka-${p.year}.zfo", "application/octet-stream") }) { Text("Doručenka") }
+                p.invoice?.let { inv ->
+                    TextButton(onClick = { onDownload("result/invoice", "faktura-${inv.number}.pdf", "application/pdf") }) {
+                        Text("Faktura ${inv.number} – ${formatAmount(inv.total)} Kč" + if (inv.paid) " (zaplaceno)" else " (QR platba v PDF)")
+                    }
+                }
             }
             if (p.kind == "annual" && p.state == "ready") {
                 Text("1. Vytiskněte a podepište žádost.\n2. Odevzdejte ji mzdové účetní zaměstnavatele s přílohami.\n3. Nejpozději do 15. 2. – vrácení přijde ve výplatě.",
@@ -568,4 +601,58 @@ private fun AddSectionDialog(p: TaxPack, onDismiss: () -> Unit, onOk: (List<Stri
         },
         confirmButton = { Button(enabled = inc.isNotEmpty() || ded.isNotEmpty(), onClick = { onOk(inc.toList(), ded.toList()) }) { Text("Přidat") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušit") } })
+}
+
+
+/** 2.2 – aplikace Daňové přiznání: kdo podá, cena po položkách, zaplatit a odeslat. */
+@Composable
+private fun CheckoutSection(p: TaxPack, busy: Boolean, waiting: Boolean, error: String?, onPay: (String, String) -> Unit, onRefresh: () -> Unit) {
+    var method by remember { mutableStateOf(p.filingMethod ?: "self") }
+    var ds by remember { mutableStateOf(p.dsId ?: "") }
+    SectionTitle("Odeslání a platba")
+    AppCard {
+        Column(Modifier.padding(16.dp)) {
+            if (p.kind == "tax") {
+                Text("Kdo přiznání podá?", style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { method = "self" }.padding(vertical = 6.dp)) {
+                    RadioButton(selected = method == "self", onClick = { method = "self" })
+                    Column { Text("Podám sám"); Text("Dostanete PDF a soubor pro Moje daně", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { method = "ds" }.padding(vertical = 6.dp)) {
+                    RadioButton(selected = method == "ds", onClick = { method = "ds" })
+                    Column { Text("Podejte ho za mě"); Text("Datovou schránkou, s plnou mocí", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                if (method == "ds") OutlinedTextField(ds, { ds = it.trim().lowercase().take(7) }, label = { Text("ID vaší datové schránky (nepovinné)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+            }
+            val lines = p.prepay.lines.filter { method == "ds" || !it.label.contains("datovou schránkou") } +
+                (if (method == "ds" && p.prepay.lines.none { it.label.contains("datovou schránkou") } && p.prepay.totalWithDs != p.prepay.total)
+                    listOf(PriceLine("Podání kanceláří datovou schránkou", "")) else emptyList())
+            lines.forEach { l ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Text(l.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    if (l.amount.isNotBlank()) Text("${l.amount.substringBefore('.')} Kč", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            val total = (if (method == "ds") p.prepay.totalWithDs else p.prepay.total).substringBefore('.')
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            Row(Modifier.fillMaxWidth()) {
+                Text("Celkem", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Text("$total Kč", fontWeight = FontWeight.SemiBold)
+            }
+            if (p.progress.missingRequired > 0) Hint("Chybí ${p.progress.missingRequired} povinných položek. Můžete je doplnit i po zaplacení – účetní si o ně případně řekne.")
+        }
+    }
+    ErrorBanner(error)
+    Spacer(Modifier.height(12.dp))
+    Button(enabled = !busy, onClick = { onPay(method, ds) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+        if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+        else Text(if (total == "0") "Odeslat" else "Zaplatit $total Kč a odeslat")
+    }
+    if (waiting) {
+        Hint("Platba se otevřela v prohlížeči. Po zaplacení se vraťte sem a klepněte na Zkontrolovat platbu.")
+        OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Zkontrolovat platbu") }
+    }
+    Text("Po zaplacení přiznání zkontroluje a vystaví účetní – obvykle do 2 pracovních dnů. Dáme vám vědět.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
 }

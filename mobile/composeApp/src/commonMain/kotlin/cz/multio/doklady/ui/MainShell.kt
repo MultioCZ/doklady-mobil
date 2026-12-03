@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -115,6 +116,12 @@ fun MainScreen(nav: Navigator) {
     var companyMenu by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // 2.2: účetní a administrátor – režim „Kancelář“; klepnutím na klienta se otevře jeho účet s pruhem nahoře
+    val staff = me?.user?.isAdmin == true
+    if (staff && OfficeMode.on) {
+        OfficeShell(nav, me) { id -> Api.companyId = id; companyId = id; OfficeMode.set(false) }
+        return
+    }
     // klient „jen přiznání“ / „roční zúčtování“ (portál 1.17): jen moje přiznání, žádné Doklady ani Banka
     if (company?.limited == true) {
         LimitedHomeScreen(nav, company)
@@ -135,6 +142,8 @@ fun MainScreen(nav: Navigator) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
+            Column {
+            if (staff) ViewingAsAccountantBar(company)
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 title = { BrandLogo(Modifier.height(36.dp)) },
@@ -175,13 +184,15 @@ fun MainScreen(nav: Navigator) {
                             item("Daň z příjmů", Icons.Outlined.Description, Screen.TaxList)
                             HorizontalDivider()
                             item("Zabezpečení", Icons.Outlined.Lock, Screen.Security)
+                            item("Upozornění", Icons.Outlined.Notifications, Screen.Notifications)
                             item("Nastavení", Icons.Outlined.Settings, Screen.Settings)
                             DropdownMenuItem(text = { Text("Odhlásit") }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, null) },
-                                onClick = { menu = false; scope.launch { Api.logoutEverywhere() }; nav.reset(Screen.Login()) })
+                                onClick = { menu = false; scope.launch { Api.logoutEverywhere() }; nav.reset(Screen.Welcome) })
                         }
                     }
                 },
             )
+            }
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
@@ -425,7 +436,7 @@ fun SettingsScreen(nav: Navigator) {
             Spacer(Modifier.height(16.dp))
             OutlinedButton(onClick = { nav.push(Screen.Security) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Zabezpečení") }
             Spacer(Modifier.height(20.dp))
-            Text("Doklady 1.9.0 · portál Multio 1.17", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Doklady ${cz.multio.doklady.AppConfig.VERSION_NAME} · portál Multio 2.2", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

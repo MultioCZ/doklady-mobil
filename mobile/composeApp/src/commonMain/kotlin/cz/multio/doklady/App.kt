@@ -62,9 +62,16 @@ sealed interface Screen {
     data class TaxPack(val id: String) : Screen
     /** Zprávy účetní a seznam podkladů všech let (1.9). */
     data object Messages : Screen
+    /** Nastavení upozornění v telefonu (2.0). */
+    data object Notifications : Screen
     data object TaxPacks : Screen
     class TaxPackPages(val packId: String, val itemId: Int, val title: String, val pages: List<ByteArray>) : Screen
     data object Main : Screen
+    // 2.2: režim „Kancelář“
+    data object OfficeApplications : Screen
+    data class OfficeApplication(val id: String) : Screen
+    data class OfficeThread(val id: String) : Screen
+    data object OfficeDsInbox : Screen
     /** preset = předvyplněný druh dokladu (např. dodací list, který chybí v cestě faktury). */
     data class Upload(val picked: PickedDocument, val preset: UploadPreset = UploadPreset()) : Screen
     data class DocumentDetail(val id: String) : Screen
@@ -121,6 +128,30 @@ fun App() {
                     if (Api.token.isNullOrBlank()) nav.reset(Screen.Login(link))
                 }
             }
+            // 2.0: verze aplikace – nabídka aktualizace, příliš stará verze se zastaví
+            var release by remember { androidx.compose.runtime.mutableStateOf<cz.multio.doklady.data.AppVersionInfo?>(null) }
+            var updateOffer by remember { androidx.compose.runtime.mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                release = runCatching { Api.appVersion() }.getOrNull()
+                val r = release
+                updateOffer = r != null && r.latestCode > AppConfig.VERSION_CODE && cz.multio.doklady.platform.KeyValueStore.get("update_dismissed") != r.latestCode.toString()
+            }
+            release?.takeIf { it.minCode > AppConfig.VERSION_CODE }?.let { cz.multio.doklady.ui.UpdateRequiredScreen(it); return@Surface }
+            if (updateOffer) release?.let { cz.multio.doklady.ui.UpdateDialog(it) { updateOffer = false } }
+            // 2.0: po přihlášení zaregistrovat telefon pro upozornění; klepnutí na upozornění otevře, co se týká
+            val onMain = nav.current is Screen.Main
+            LaunchedEffect(onMain) {
+                if (onMain) { cz.multio.doklady.platform.PushPlatform.requestPermission(); cz.multio.doklady.data.PushSetup.register() }
+            }
+            val openUrl = cz.multio.doklady.platform.IncomingNotification.url
+            LaunchedEffect(openUrl, onMain) {
+                if (openUrl != null && !Api.token.isNullOrBlank()) {
+                    cz.multio.doklady.platform.IncomingNotification.url = null
+                    Regex("/ukoly/([0-9a-f-]{36})").find(openUrl)?.let { nav.push(Screen.TaskDetail(it.groupValues[1])) }
+                        ?: Regex("/doklad/([0-9a-f-]{36})").find(openUrl)?.let { nav.push(Screen.DocumentDetail(it.groupValues[1])) }
+                        ?: if (openUrl.contains("komunikace")) nav.push(Screen.Messages) else Unit
+                }
+            }
             if (AppLock.locked) {
                 LockScreen(onUnlocked = { AppLock.locked = false }, onUsePassword = {
                     Api.logout(); AppLock.locked = false; nav.reset(Screen.Login())
@@ -139,9 +170,14 @@ fun App() {
                 Screen.Apply -> cz.multio.doklady.ui.ApplyScreen(nav)
                 is Screen.TaxPack -> cz.multio.doklady.ui.TaxPackScreen(nav, s.id)
                 Screen.Messages -> cz.multio.doklady.ui.MessagesScreen(nav)
+                Screen.Notifications -> cz.multio.doklady.ui.NotificationSettingsScreen(nav)
                 Screen.TaxPacks -> cz.multio.doklady.ui.TaxPacksScreen(nav)
                 is Screen.TaxPackPages -> cz.multio.doklady.ui.TaxPackPagesScreen(nav, s.packId, s.itemId, s.title, s.pages)
                 Screen.Main -> MainScreen(nav)
+                Screen.OfficeApplications -> cz.multio.doklady.ui.OfficeApplicationsScreen(nav)
+                is Screen.OfficeApplication -> cz.multio.doklady.ui.OfficeApplicationScreen(nav, s.id)
+                is Screen.OfficeThread -> cz.multio.doklady.ui.OfficeThreadScreen(nav, s.id)
+                Screen.OfficeDsInbox -> cz.multio.doklady.ui.OfficeDsInboxScreen(nav)
                 is Screen.Upload -> UploadScreen(nav, s.picked, s.preset)
                 is Screen.DocumentDetail -> DocumentDetailScreen(nav, s.id)
                 is Screen.InvoiceDetail -> InvoiceDetailScreen(nav, s.id)
