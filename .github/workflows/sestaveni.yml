@@ -6,6 +6,9 @@
 # 2.0: když jsou v Settings → Secrets and variables → Actions tajné proměnné KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS,
 # KEY_PASSWORD, vznikne navíc podepsaný balík pro Google Play (Artifacts → doklady-google-play, soubor .aab).
 # GOOGLE_SERVICES_JSON (obsah google-services.json z Firebase, zakódovaný base64) zapne upozornění v telefonu.
+# 2.2: sestaví se dvě aplikace – Doklady (doklady-android, doklady-google-play) a Daňové přiznání (priznani-android,
+# priznani-google-play). Adresa serveru přiznání: Settings → Secrets and variables → Actions → Variables → PRIZNANI_SERVER_URL
+# (bez ní https://priznani.multio.cz). Upozornění (Firebase) zatím jen v aplikaci Doklady.
 name: Sestavení aplikace
 on:
   workflow_dispatch:
@@ -35,10 +38,15 @@ jobs:
         env: {GS: '${{ secrets.GOOGLE_SERVICES_JSON }}'}
         if: env.GS != ''
         run: echo "$GS" | base64 -d > composeApp/google-services.json
-      - name: Sestavení (debug APK)
+      - name: Sestavení (debug APK) – Doklady a Daňové přiznání
+        env: {PRIZNANI_SERVER_URL: '${{ vars.PRIZNANI_SERVER_URL }}'}
         run: |
           set -o pipefail
-          ./gradlew :composeApp:assembleDebug --stacktrace 2>&1 | tee build.log
+          ./gradlew :composeApp:assembleDokladyDebug --stacktrace 2>&1 | tee build.log
+          # Firebase má zatím jen aplikaci Doklady – Daňové přiznání se sestaví bez google-services.json
+          if [ -f composeApp/google-services.json ]; then mv composeApp/google-services.json "$RUNNER_TEMP/gs.json"; fi
+          ./gradlew :composeApp:assemblePriznaniDebug --stacktrace 2>&1 | tee -a build.log
+          if [ -f "$RUNNER_TEMP/gs.json" ]; then mv "$RUNNER_TEMP/gs.json" composeApp/google-services.json; fi
       - name: Chyby překladu do souhrnu
         if: failure()
         run: |
@@ -57,10 +65,16 @@ jobs:
         if: success()
         with:
           name: doklady-android
-          path: mobile/composeApp/build/outputs/apk/debug/*.apk
+          path: mobile/composeApp/build/outputs/apk/doklady/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: priznani-android
+          path: mobile/composeApp/build/outputs/apk/priznani/debug/*.apk
       - name: Podepsaný balík pro Google Play (jen s tajnými proměnnými KEYSTORE_*)
         id: release
         env:
+          PRIZNANI_SERVER_URL: '${{ vars.PRIZNANI_SERVER_URL }}'
           KS: '${{ secrets.KEYSTORE_BASE64 }}'
           KEYSTORE_PASSWORD: '${{ secrets.KEYSTORE_PASSWORD }}'
           KEY_ALIAS: '${{ secrets.KEY_ALIAS }}'
@@ -70,7 +84,19 @@ jobs:
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
           export KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           set -o pipefail
-          ./gradlew :composeApp:bundleRelease --stacktrace 2>&1 | tee release.log
+          # 2.3: --no-daemon – podpis se čte z proměnných prostředí; běžící Gradle z ladicího sestavení by je neviděl (→ nepodepsaný .aab)
+          ./gradlew --no-daemon :composeApp:bundleDokladyRelease --stacktrace 2>&1 | tee release.log
+          if [ -f composeApp/google-services.json ]; then mv composeApp/google-services.json "$RUNNER_TEMP/gs.json"; fi
+          ./gradlew --no-daemon :composeApp:bundlePriznaniRelease --stacktrace 2>&1 | tee -a release.log
+          # 2.3: kontrola, že balíky jsou opravdu podepsané – jinak je Google Play odmítne („Všechny nahrané balíčky musí být podepsány“)
+          for f in composeApp/build/outputs/bundle/*Release/*.aab; do
+            if ! jarsigner -verify "$f" 2>&1 | grep -q 'jar verified'; then
+              { echo "## ❌ Balík $f NENÍ podepsaný"; echo 'Zkontrolujte tajné proměnné KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD.'; } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo "✅ podepsáno: $f" >> "$GITHUB_STEP_SUMMARY"
+          done
+          if [ -f "$RUNNER_TEMP/gs.json" ]; then mv "$RUNNER_TEMP/gs.json" composeApp/google-services.json; fi
           FP=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -m1 'SHA256:' | sed 's/.*SHA256: //')
           { echo '## Podepsaný balík pro Google Play'; echo 'Otisk klíče pro nahrání (upload key): `'"$FP"'`'; echo 'Do `.env` přidejte k ANDROID_APP_SHA256 (čárkou) otisk „App signing key“ z Google Play Console → Integrita aplikace.'; } >> "$GITHUB_STEP_SUMMARY"
           rm -f "$KEYSTORE_FILE"
@@ -82,7 +108,12 @@ jobs:
         if: success() && steps.release.outcome == 'success'
         with:
           name: doklady-google-play
-          path: mobile/composeApp/build/outputs/bundle/release/*.aab
+          path: mobile/composeApp/build/outputs/bundle/dokladyRelease/*.aab
+      - uses: actions/upload-artifact@v4
+        if: success() && steps.release.outcome == 'success'
+        with:
+          name: priznani-google-play
+          path: mobile/composeApp/build/outputs/bundle/priznaniRelease/*.aab
   ios-compile:
     if: github.event_name == 'workflow_dispatch' && inputs.ios
     runs-on: macos-latest
