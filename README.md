@@ -1,4 +1,4 @@
-# Doklady – mobilní aplikace (Android + iPhone), verze 1.9
+# Doklady – mobilní aplikace (Android + iPhone), verze 2.0
 
 Mobilní aplikace je **portál** k vaší webové aplikaci. Vyfotí doklad, upraví ho (ořez, srovnání perspektivy,
 vyrovnání osvětlení) a uloží ho do webové aplikace. Zobrazí vytěžené náležitosti a přehledy a umí
@@ -10,6 +10,33 @@ mobile/    Kotlin Multiplatform + Compose Multiplatform – JEDEN kód pro Andro
 backend/   referenční API server (Python, FastAPI, PostgreSQL) – vzor pro vaši webovou aplikaci
 docs/      API.md = smlouva mezi aplikacemi, postgres_schema.sql = tabulky
 ```
+
+## Verze 2.3 – připraveno pro Google Play (portál 2.12)
+- Cílová verze Androidu 16 (targetSdk / compileSdk 36) – Google Play od 31. 8. 2026 jiný balík nepřijme.
+- Android Gradle Plugin 8.11.1 (podpora Androidu 16).
+- Čtení QR kódů přes Google Play služby (play-services-mlkit-barcode-scanning 18.3.1) – aplikace nemá vlastní nativní knihovny, takže splní i požadavek Google Play na 16 KB stránky paměti, a je menší.
+- Verze 2.3.0 (číslo sestavení 13) pro obě aplikace. Funkce beze změny proti 2.2.
+
+## Verze 2.2 – druhá aplikace „Daňové přiznání“ (portál 2.4)
+
+- Z jednoho kódu vznikají **dvě aplikace**: **Doklady** (`cz.multio.doklady`, stálí klienti) a **Daňové přiznání** (`cz.multio.priznani`, samostatný produkt na vlastním serveru). V GitHub Actions jsou dvě sady souborů: `doklady-android` / `doklady-google-play` a `priznani-android` / `priznani-google-play`.
+- Adresa serveru přiznání: Settings → Secrets and variables → Actions → **Variables** → `PRIZNANI_SERVER_URL` (bez ní `https://priznani.multio.cz`). Odkazy z pozvánek: `multiopriznani://activate?code=…` (na serveru přiznání `APP_SCHEME=multiopriznani`).
+- Daňové přiznání: úvod „Začít přiznání / Mám účet“, žádost bez schvalování (účet se založí hned a přijde e-mail s odkazem), podklady jako dosud, na konci **Kdo podá** (sám / kancelář datovou schránkou), **cena po položkách** a **Zaplatit a odeslat** (Comgate v prohlížeči, pak „Zkontrolovat platbu“). Po zaplacení přiznání zkontroluje a vystaví účetní; výsledek, PDF a XML jsou ve stejné obrazovce jako dosud.
+- Upozornění (Firebase) zatím jen v aplikaci Doklady – pro Daňové přiznání je potřeba přidat aplikaci `cz.multio.priznani` ve Firebase a nový google-services.json.
+- Verze 2.2.0 (číslo sestavení 12) pro obě aplikace.
+
+## Verze 2.1 – režim Kancelář a náhled PDF (portál 2.2)
+
+- **Režim „Kancelář“** pro účetní a administrátora: Dnes k vyřízení (žádosti, zprávy, doplněné podklady, datová schránka), Klienti (hledání, klepnutím do účtu klienta s pruhem „Prohlížíte jako účetní · Zpět do kanceláře“), Zprávy s rychlými odpověďmi, Sezóna přiznání s připomenutím vybraným, Více (žádosti – přijmout / dotaz / odmítnout, datová schránka – zařadit ke klientovi s lhůtou).
+- **Náhled PDF přímo v detailu dokladu** (strany jako obrázek ze serveru, listování stránkami); tlačítko „Otevřít PDF“ zůstává.
+- Doklad nahraný k platbě: při jisté shodě ho portál potvrdí sám (stav platby „Spárováno“), jinak čeká na účetní.
+
+## Verze 2.0 – do obchodů, upozornění, „Co se letos změnilo?“ (portál 2.0)
+
+- **Aktualizace:** při spuštění aplikace zjistí nejnovější verzi z portálu; nabídne aktualizaci, příliš stará verze se zastaví s výzvou (Správa → Mobilní aplikace).
+- **Upozornění v telefonu** (Android, Firebase Cloud Messaging): nové úkoly, chybějící doklady, zprávy, termíny, přiznání, dopisy z úřadů – i při zavřené aplikaci. V menu *Upozornění* si klient vybere druhy. Zapne se, až bude v GitHubu tajná proměnná `GOOGLE_SERVICES_JSON` a na serveru klíč Firebase.
+- **„Co se letos změnilo?“** při novém roce podkladů; **faktura za zpracování** u přiznání (PDF s QR).
+- **Google Play:** podepsaný balík (.aab) se sestaví, když jsou v GitHubu tajné proměnné `KEYSTORE_*` – postup a texty do obchodu v `docs/google-play.md`.
 
 ## Verze 1.9 – jen přiznání, roční zúčtování, podání a platba (portál 1.17)
 
